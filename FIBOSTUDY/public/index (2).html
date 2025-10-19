@@ -1,0 +1,290 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FiboStudy</title>
+<script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 font-sans">
+
+<div id="app" class="p-6 max-w-5xl mx-auto">
+
+    <!-- User Setup -->
+    <div id="userSetup" class="hidden">
+        <h1 class="text-3xl font-bold mb-4">FiboStudy 👋</h1>
+        <p class="mb-2">İsminizi girin:</p>
+        <input type="text" id="usernameInput" placeholder="Adınız" class="border p-2 rounded w-full mb-4">
+        <button id="createUserBtn" class="bg-blue-500 text-white px-4 py-2 rounded">Hesap Oluştur</button>
+        <p class="mt-2 text-gray-600">Mevcut hesaplar:</p>
+        <select id="existingUsers" class="border p-1 rounded w-full mt-1"></select>
+    </div>
+
+    <!-- Main App -->
+    <div id="mainApp" class="hidden">
+        <div class="flex justify-between items-center mb-4">
+            <h1 id="dateHeader" class="text-2xl font-bold"></h1>
+            <div>
+                <button id="newAccountBtn" class="ml-2 bg-green-500 text-white px-2 py-1 rounded">Yeni Hesap</button>
+                <select id="userSelect" class="border p-1 rounded ml-2"></select>
+                <button id="switchUserBtn" class="ml-2 bg-blue-500 text-white px-2 py-1 rounded">Hesabı Değiştir</button>
+                <button id="deleteAccountBtn" class="ml-2 bg-red-600 text-white px-2 py-1 rounded">Hesabı Sil</button>
+            </div>
+        </div>
+
+        <!-- Month Navigation -->
+        <div class="flex justify-between items-center mb-2">
+            <button id="prevMonth" class="px-2 py-1 bg-gray-300 rounded">&lt; Önceki</button>
+            <h2 id="monthYear" class="text-xl font-semibold"></h2>
+            <button id="nextMonth" class="px-2 py-1 bg-gray-300 rounded">Sonraki &gt;</button>
+        </div>
+
+        <!-- Calendar Grid -->
+        <div class="grid grid-cols-7 gap-2 text-center font-semibold mb-2">
+            <div>Paz</div><div>Pts</div><div>Sal</div><div>Çar</div><div>Per</div><div>Cum</div><div>Cts</div>
+        </div>
+        <div id="calendar" class="grid grid-cols-7 gap-2 mb-4"></div>
+
+        <!-- Day Modal -->
+        <div id="dayModal" class="fixed inset-0 bg-black bg-opacity-50 hidden flex justify-center items-center">
+            <div class="bg-white p-6 rounded w-96 max-h-[80vh] overflow-y-auto mx-auto relative">
+                <h2 id="modalTitle" class="text-xl font-bold mb-4"></h2>
+                <ul id="subjectList" class="mb-4"></ul>
+                <input type="text" id="newSubjectInput" placeholder="Konu ekle" class="border p-2 rounded w-full mb-2">
+                <button id="addSubjectBtn" class="bg-blue-500 text-white px-4 py-2 rounded w-full mb-2">Ekle</button>
+                <button id="closeModalBtn" class="absolute top-2 right-2 text-red-500 font-bold text-xl">X</button>
+            </div>
+        </div>
+
+        <!-- Delete Confirmation Modal -->
+        <div id="deleteModal" class="fixed inset-0 bg-black bg-opacity-50 hidden flex justify-center items-center">
+            <div class="bg-white p-4 rounded w-80">
+                <p>Bu konuyu silmek istediğinizden emin misiniz? İlk gün silersen tüm Fibonacci zinciri de silinir.</p>
+                <div class="flex justify-end mt-4">
+                    <button id="confirmDeleteBtn" class="bg-red-500 text-white px-4 py-2 rounded mr-2">Evet, sil</button>
+                    <button id="cancelDeleteBtn" class="bg-gray-300 px-4 py-2 rounded">İptal</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+// ----- LocalStorage -----
+let accounts = JSON.parse(localStorage.getItem('fiboStudyAccounts')) || {};
+let currentUser = localStorage.getItem('currentUser') || null;
+let selectedDate = null;
+let deleteSubjectIndex = null;
+const fibDays = [0,1,2,4,8,16,30,60];
+let currentMonth, currentYear;
+
+// ----- Helper -----
+function saveAccounts() {
+    // if there are no accounts left, remove the key entirely
+    if (!accounts || Object.keys(accounts).length === 0) {
+        localStorage.removeItem('fiboStudyAccounts');
+    } else {
+        localStorage.setItem('fiboStudyAccounts', JSON.stringify(accounts));
+    }
+    // currentUser saved only if set
+    if (currentUser) {
+        localStorage.setItem('currentUser', currentUser);
+    } else {
+        localStorage.removeItem('currentUser');
+    }
+}
+function formatDateDMY(date) {
+    const d = String(date.getDate()).padStart(2,'0');
+    const m = String(date.getMonth()+1).padStart(2,'0');
+    const y = date.getFullYear();
+    return `${d}-${m}-${y}`;
+}
+function getToday(){ return new Date(); }
+
+// Carry over missed subjects
+function ensureTodayCarryOver() {
+    if(!currentUser) return;
+    const today = getToday();
+    const yesterday = new Date(today); yesterday.setDate(yesterday.getDate()-1);
+    const yStr = formatDateDMY(yesterday);
+    const tStr = formatDateDMY(today);
+    if(!accounts[currentUser]) accounts[currentUser] = { calendar: {} };
+    if(!accounts[currentUser].calendar) accounts[currentUser].calendar = {};
+    if(!accounts[currentUser].calendar[tStr]) accounts[currentUser].calendar[tStr]=[];
+    const ySubjects = accounts[currentUser].calendar[yStr]||[];
+    ySubjects.forEach(subj=>{
+        const existsToday = accounts[currentUser].calendar[tStr].some(s=>s.subject===subj.subject);
+        if(!subj.done && !existsToday) accounts[currentUser].calendar[tStr].push({...subj});
+    });
+}
+
+// ----- User Setup -----
+function showUserSetup(){
+    document.getElementById('userSetup').classList.remove('hidden');
+    updateExistingUsers();
+}
+function showMainApp(){
+    document.getElementById('mainApp').classList.remove('hidden');
+    updateUserSelect();
+    renderHeaderDate();
+    const today = getToday();
+    currentMonth=today.getMonth();
+    currentYear=today.getFullYear();
+    renderCalendar();
+}
+function updateUserSelect(){
+    const sel=document.getElementById('userSelect'); sel.innerHTML='';
+    Object.keys(accounts).forEach(u=>{
+        const opt=document.createElement('option'); opt.value=u; opt.innerText=u;
+        if(u===currentUser) opt.selected=true; sel.appendChild(opt);
+    });
+}
+function updateExistingUsers(){
+    const sel=document.getElementById('existingUsers'); sel.innerHTML='';
+    Object.keys(accounts).forEach(u=>{
+        const opt=document.createElement('option'); opt.value=u; opt.innerText=u;
+        sel.appendChild(opt);
+    });
+}
+
+// ----- Create / Switch User -----
+document.getElementById('createUserBtn').addEventListener('click', ()=>{
+    const name=document.getElementById('usernameInput').value.trim();
+    if(!name) return alert("İsim gir!");
+    if(!accounts[name]) accounts[name]={calendar:{}};
+    currentUser=name; saveAccounts();
+    document.getElementById('userSetup').classList.add('hidden');
+    showMainApp();
+});
+document.getElementById('newAccountBtn').addEventListener('click', ()=>{
+    document.getElementById('mainApp').classList.add('hidden');
+    showUserSetup();
+});
+document.getElementById('switchUserBtn').addEventListener('click', ()=>{
+    const name=document.getElementById('userSelect').value;
+    if(name && accounts[name]){ currentUser=name; saveAccounts(); renderCalendar(); renderHeaderDate();}
+});
+
+// ----- 🧨 Delete Account -----
+// FIXED: make deletion safe, remove account from `accounts`, set currentUser=null, save properly and reload to login screen
+document.getElementById('deleteAccountBtn').addEventListener('click', ()=>{
+    if(!currentUser) return alert("Önce bir hesap seçmelisin.");
+    const confirmDelete = confirm(`${currentUser} hesabını silmek istediğine emin misin? Tüm veriler silinecek.`);
+    if(!confirmDelete) return;
+    // remove the account object
+    delete accounts[currentUser];
+    // clear current user in memory
+    currentUser = null;
+    // persist changes correctly
+    saveAccounts();
+    alert("Hesap başarıyla silindi.");
+    // reload to show setup screen
+    location.reload();
+});
+
+// ----- Calendar -----
+document.getElementById('prevMonth').addEventListener('click', ()=>{
+    currentMonth--; if(currentMonth<0){currentMonth=11; currentYear--;} renderCalendar();
+});
+document.getElementById('nextMonth').addEventListener('click', ()=>{
+    currentMonth++; if(currentMonth>11){currentMonth=0; currentYear++;} renderCalendar();
+});
+function renderHeaderDate(){ 
+    if (!currentUser) {
+        document.getElementById('dateHeader').innerText = "Giriş yapılmadı";
+        return;
+    }
+    document.getElementById('dateHeader').innerText=formatDateDMY(getToday()); 
+}
+function renderCalendar(){
+    if(!currentUser) return;
+    ensureTodayCarryOver();
+    const calendarDiv=document.getElementById('calendar'); calendarDiv.innerHTML='';
+    const monthYearHeader=document.getElementById('monthYear');
+    const firstDay=new Date(currentYear,currentMonth,1); const lastDay=new Date(currentYear,currentMonth+1,0);
+    monthYearHeader.innerText=`${String(currentMonth+1).padStart(2,'0')}-${currentYear}`;
+    const startDay=firstDay.getDay(); for(let i=0;i<startDay;i++){calendarDiv.appendChild(document.createElement('div'));}
+    const todayStr=formatDateDMY(getToday());
+    for(let d=1;d<=lastDay.getDate();d++){
+        const date=new Date(currentYear,currentMonth,d); const dateStr=formatDateDMY(date);
+        const btn=document.createElement('button'); btn.innerText=d; btn.className='p-4 bg-white rounded shadow hover:bg-blue-100';
+        if(dateStr===todayStr) btn.classList.add('bg-blue-400','text-white','font-bold');
+        btn.addEventListener('click',()=>openDayModal(dateStr)); calendarDiv.appendChild(btn);
+    }
+}
+
+// ----- Day Modal & Subjects -----
+function openDayModal(dateStr){ 
+    if(!currentUser) return alert("Önce bir hesap seç.");
+    selectedDate=dateStr;
+    document.getElementById('dayModal').classList.remove('hidden');
+    document.getElementById('modalTitle').innerText=dateStr;
+    renderSubjects();
+}
+document.getElementById('closeModalBtn').addEventListener('click',()=>{document.getElementById('dayModal').classList.add('hidden'); selectedDate=null;});
+
+function renderSubjects(){
+    const list=document.getElementById('subjectList'); list.innerHTML='';
+    if(!accounts[currentUser].calendar[selectedDate]) accounts[currentUser].calendar[selectedDate]=[];
+    accounts[currentUser].calendar[selectedDate].forEach((subj,index)=>{
+        const li=document.createElement('li'); li.className='flex items-center justify-between mb-1 bg-gray-100 p-2 rounded';
+        const label=document.createElement('label');
+        const checkbox=document.createElement('input'); checkbox.type='checkbox'; checkbox.checked=subj.done;
+        checkbox.addEventListener('change',()=>{subj.done=checkbox.checked; saveAccounts();});
+        label.appendChild(checkbox); label.appendChild(document.createTextNode(" "+subj.subject));
+        li.appendChild(label);
+        const delBtn=document.createElement('button'); delBtn.innerText='❌'; delBtn.className='ml-2 text-red-500';
+        delBtn.addEventListener('click',()=>{deleteSubjectIndex=index; document.getElementById('deleteModal').classList.remove('hidden');});
+        li.appendChild(delBtn); list.appendChild(li);
+    });
+}
+
+document.getElementById('addSubjectBtn').addEventListener('click',()=>{
+    const subjName=document.getElementById('newSubjectInput').value.trim(); if(!subjName) return alert("Konu gir!");
+    addSubject(subjName, selectedDate);
+    document.getElementById('newSubjectInput').value=''; renderSubjects();
+});
+
+// ----- Add Subject Fibonacci -----
+function addSubject(subjectName, startDate){
+    fibDays.forEach(offset=>{
+        // parse DD-MM-YYYY safely to a Date (create with parts)
+        const parts = startDate.split("-");
+        const d = new Date(Number(parts[2]), Number(parts[1]) - 1, Number(parts[0]));
+        d.setDate(d.getDate() + offset);
+        const dateStr = formatDateDMY(d);
+        if(!accounts[currentUser].calendar[dateStr]) accounts[currentUser].calendar[dateStr]=[];
+        const exists = accounts[currentUser].calendar[dateStr].some(s=>s.subject===subjectName);
+        if(!exists){
+            const finished = (offset===60);
+            accounts[currentUser].calendar[dateStr].push({subject:subjectName, done:false, created:startDate, reviews:[], finished});
+        }
+    });
+    saveAccounts();
+}
+
+// ----- Delete Modal -----
+document.getElementById('confirmDeleteBtn').addEventListener('click',()=>{
+    if(deleteSubjectIndex!==null){
+        const subj = accounts[currentUser].calendar[selectedDate][deleteSubjectIndex];
+        if(selectedDate===subj.created){
+            // Delete all Fibonacci occurrences
+            Object.keys(accounts[currentUser].calendar).forEach(date=>{
+                accounts[currentUser].calendar[date]=accounts[currentUser].calendar[date].filter(s=>s.subject!==subj.subject);
+            });
+        } else {
+            // Delete only that day
+            accounts[currentUser].calendar[selectedDate].splice(deleteSubjectIndex,1);
+        }
+        saveAccounts(); renderSubjects(); deleteSubjectIndex=null;
+        document.getElementById('deleteModal').classList.add('hidden');
+    }
+});
+document.getElementById('cancelDeleteBtn').addEventListener('click',()=>{deleteSubjectIndex=null; document.getElementById('deleteModal').classList.add('hidden');});
+
+// ----- Init -----
+if(!currentUser){ showUserSetup(); } else{ showMainApp(); }
+
+</script>
+</body>
+</html>
